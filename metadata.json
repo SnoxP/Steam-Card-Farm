@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "CardHarvester - Steam Card Farmer",
+  "description": "Painel de automação de farm de cartas da Steam com suporte a múltiplos AppIDs, estatísticas em tempo real e autenticação por QR Code ou credenciais.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -5,7 +5,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { ShieldAlert, Menu, X, HelpCircle, LayoutDashboard, Layers, Package, Activity, Terminal, Link as LinkIcon, Code, TrendingUp, Plus, Gamepad2, CheckCircle2 } from 'lucide-react';
+import { ShieldAlert, Menu, X, HelpCircle, LayoutDashboard, Layers, Package, Activity, Terminal, Link as LinkIcon, Code, TrendingUp, Plus, Gamepad2, CheckCircle2, QrCode, User, RefreshCw, Smartphone } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import AdminPage from './components/AdminPage';
 import TutorialPage from './components/TutorialPage';
 
@@ -78,9 +79,23 @@ const t = {
     pauseBtn: "Pausar",
     resumeBtn: "Continuar",
     stopBtn: "Parar",
+    loginTabUser: "Nome de Usuário",
+    loginTabQr: "Código QR",
+    qrScanInstruction: "Use o aplicativo móvel do Steam para iniciar a sessão com um código QR",
+    qrGenerating: "Gerando código QR da Steam...",
+    qrWaiting: "Aponte a câmera do aplicativo Steam para o código acima",
+    qrScanned: "Código lido! Confirme a conexão no aplicativo móvel...",
+    qrSuccess: "Autenticado via QR Code! Conectando à Steam...",
+    qrExpired: "O código QR expirou.",
+    generateQr: "Gerar Código QR",
+    refreshQr: "Atualizar",
+    signInBtn: "INICIAR SESSÃO",
+    savedSessionAvailable: "Sessão Salva Encontrada",
+    savedSessionDesc: "Você possui uma sessão salva anteriormente neste dispositivo.",
+    useSavedSession: "CONECTAR COM SESSÃO SALVA",
   },
   en: {
-    accountLinkConfig: "{t[lang].accountLinkConfig}",
+    accountLinkConfig: "Account Link Configuration",
     management: "Management",
     currentGame: "Current Game",
     currentGames: "Current Games",
@@ -140,7 +155,21 @@ const t = {
     noCardsYet: "No cards collected yet in this session.",
     minPrice: "Min Price",
     tutorialHelp: "Don't know what to do? (Help)",
-    sessionSaved: "Session Saved: A valid session token was found. You can continue farming without entering your password."
+    sessionSaved: "Session Saved: A valid session token was found. You can continue farming without entering your password.",
+    loginTabUser: "Username & Password",
+    loginTabQr: "QR Code",
+    qrScanInstruction: "Use the Steam Mobile App to sign in with a QR code",
+    qrGenerating: "Generating Steam QR code...",
+    qrWaiting: "Point your Steam mobile app camera at the code above",
+    qrScanned: "Code scanned! Confirm sign-in on your mobile app...",
+    qrSuccess: "Authenticated via QR Code! Connecting to Steam...",
+    qrExpired: "QR Code has expired.",
+    generateQr: "Generate QR Code",
+    refreshQr: "Refresh",
+    signInBtn: "SIGN IN",
+    savedSessionAvailable: "Saved Session Found",
+    savedSessionDesc: "You have a previously saved session on this device.",
+    useSavedSession: "SIGN IN WITH SAVED SESSION",
   }
 };
 
@@ -181,7 +210,12 @@ function AppContent() {
   const [refreshToken, setRefreshToken] = useState(safeGetItem('steam_refresh_token') || '');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   
-    const [lang, setLang] = useState<'pt' | 'en'>(safeGetItem('lang') === 'en' ? 'en' : 'pt');
+  const [loginTab, setLoginTab] = useState<'credentials' | 'qr'>('credentials');
+  const [qrUrl, setQrUrl] = useState<string | null>(null);
+  const [qrStatus, setQrStatus] = useState<'idle' | 'waiting' | 'scanned' | 'authenticated' | 'expired' | 'error'>('idle');
+  const [qrLoading, setQrLoading] = useState<boolean>(false);
+  
+  const [lang, setLang] = useState<'pt' | 'en'>(safeGetItem('lang') === 'en' ? 'en' : 'pt');
   useEffect(() => {
     safeSetItem('lang', lang);
   }, [lang]);
@@ -214,6 +248,8 @@ function AppContent() {
       const res = await apiFetch('/api/status');
       const data = await res.json();
       setStatus(data);
+      if (data.qrCodeUrl) setQrUrl(data.qrCodeUrl);
+      if (data.qrCodeStatus) setQrStatus(data.qrCodeStatus);
     } catch (e) {
       console.error(e);
     }
@@ -464,12 +500,40 @@ function AppContent() {
     try {
       await apiFetch('/api/logout', { method: 'POST' });
       setRefreshToken('');
+      setQrUrl(null);
+      setQrStatus('idle');
       safeRemoveItem('steam_refresh_token');
       fetchStatus();
     } catch (e) {
       console.error(e);
     }
     setLoading(false);
+  };
+
+  const handleStartQrLogin = async () => {
+    setQrLoading(true);
+    try {
+      const res = await apiFetch('/api/qr-login/start', { method: 'POST' });
+      const data = await res.json();
+      if (data.success && data.qrUrl) {
+        setQrUrl(data.qrUrl);
+        setQrStatus(data.status || 'waiting');
+      } else {
+        setQrStatus('error');
+      }
+    } catch (e) {
+      console.error(e);
+      setQrStatus('error');
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
+  const handleSelectQrTab = () => {
+    setLoginTab('qr');
+    if (!qrUrl || qrStatus === 'expired' || qrStatus === 'error' || qrStatus === 'idle') {
+      handleStartQrLogin();
+    }
   };
 
   const handleLoginWithToken = async () => {
@@ -999,7 +1063,7 @@ function AppContent() {
                       <h2 className="text-xs font-bold uppercase text-white tracking-wider">{t[lang].accountLinkConfig}</h2>
                     </div>
                     <div className="p-5 space-y-4">
-                      {refreshToken && !status?.steamGuardRequired ? (
+                      {status?.isClientLoggedIn ? (
                         <>
                           <div className="bg-[#15231a] border border-[#22c55e]/30 p-4 rounded-md flex gap-3">
                             <CheckCircle2 size={18} className="text-[#22c55e] shrink-0 mt-0.5" />
@@ -1009,82 +1073,218 @@ function AppContent() {
                             </div>
                           </div>
                           
-                          {status?.isClientLoggedIn ? (
-                            <div className="space-y-3 pt-2">
-                              <div className="flex gap-3">
-                                <button 
-                                  onClick={handleTriggerAutoFarm}
-                                  disabled={loading}
-                                  className="flex-1 py-3 bg-[#166534] hover:bg-[#15803d] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#22c55e]/30 flex justify-center items-center gap-2"
-                                >
-                                  <span className="text-[#4ade80]">▶</span> {t[lang].triggerAutoFarm}
-                                </button>
-                                <button 
-                                  onClick={handleStopFarm}
-                                  disabled={loading}
-                                  className="flex-1 py-3 bg-[#991b1b] hover:bg-[#b91c1c] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#f87171]/30 flex justify-center items-center gap-2"
-                                >
-                                  <span className="w-2.5 h-2.5 bg-white rounded-sm"></span> {t[lang].stopFarming}
-                                </button>
-                              </div>
+                          <div className="space-y-3 pt-2">
+                            <div className="flex gap-3">
                               <button 
-                                onClick={handleLogout}
+                                onClick={handleTriggerAutoFarm}
                                 disabled={loading}
-                                className="w-full py-3 bg-[#080b0e] hover:bg-[#121820] text-red-500 border border-[#1d2630] rounded-md text-xs font-bold transition-colors flex justify-center items-center gap-2 uppercase"
+                                className="flex-1 py-3 bg-[#166534] hover:bg-[#15803d] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#22c55e]/30 flex justify-center items-center gap-2"
                               >
-                                <X size={16} /> {t[lang].logoutClear}
+                                <span className="text-[#4ade80]">▶</span> {t[lang].triggerAutoFarm}
+                              </button>
+                              <button 
+                                onClick={handleStopFarm}
+                                disabled={loading}
+                                className="flex-1 py-3 bg-[#991b1b] hover:bg-[#b91c1c] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#f87171]/30 flex justify-center items-center gap-2"
+                              >
+                                <span className="w-2.5 h-2.5 bg-white rounded-sm"></span> {t[lang].stopFarming}
                               </button>
                             </div>
-                          ) : (
                             <button 
-                              onClick={handleLoginWithToken}
+                              onClick={handleLogout}
                               disabled={loading}
-                              className="w-full py-3 bg-[#166534] hover:bg-[#15803d] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#22c55e]/30"
+                              className="w-full py-3 bg-[#080b0e] hover:bg-[#121820] text-red-500 border border-[#1d2630] rounded-md text-xs font-bold transition-colors flex justify-center items-center gap-2 uppercase"
                             >
-                              {loading ? '...' : t[lang].startAutoFarming}
+                              <X size={16} /> {t[lang].logoutClear}
                             </button>
-                          )}
+                          </div>
                         </>
                       ) : (
-                        <div className="space-y-3">
-                          <input 
-                            type="text" 
-                            value={accountName}
-                            onChange={(e) => setAccountName(e.target.value)}
-                            placeholder={t[lang].accountName}
-                            className="w-full bg-[#080b0e] border border-[#1d2630] rounded-md px-4 py-3 text-xs font-mono focus:border-[#22c55e]/50 outline-none text-white transition-colors placeholder-[#4b5563]" 
-                          />
-                          <input 
-                            type="password" 
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••" 
-                            className="w-full bg-[#080b0e] border border-[#1d2630] rounded-md px-4 py-3 text-xs font-mono focus:border-[#22c55e]/50 outline-none text-white transition-colors placeholder-[#4b5563]" 
-                          />
-                          {!status?.steamGuardRequired && (
-                            <button 
-                              onClick={handleClientLogin}
-                              disabled={loading || !accountName || !password}
-                              className="w-full py-3 bg-[#166534] hover:bg-[#15803d] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#22c55e]/30 mt-2"
-                            >
-                              {loading ? '...' : (lang === 'pt' ? 'LOGIN & INICIAR AUTO-FARMING' : 'LOGIN & START AUTO-FARMING')}
-                            </button>
+                        <div className="space-y-4">
+                          {/* Saved session banner if token exists */}
+                          {refreshToken && !status?.steamGuardRequired && (
+                            <div className="bg-[#15231a] border border-[#22c55e]/30 p-3.5 rounded-md flex flex-col gap-2.5">
+                              <div className="flex items-start gap-2.5">
+                                <CheckCircle2 size={16} className="text-[#22c55e] shrink-0 mt-0.5" />
+                                <div className="flex flex-col">
+                                  <span className="text-xs text-white font-bold">{t[lang].savedSessionAvailable}</span>
+                                  <span className="text-[11px] text-[#8b949e] leading-relaxed">{t[lang].savedSessionDesc}</span>
+                                </div>
+                              </div>
+                              <div className="flex gap-2">
+                                <button 
+                                  type="button"
+                                  onClick={handleLoginWithToken}
+                                  disabled={loading}
+                                  className="flex-1 py-2 bg-[#166534] hover:bg-[#15803d] text-white rounded text-xs font-bold transition-colors uppercase border border-[#22c55e]/30"
+                                >
+                                  {loading ? '...' : t[lang].useSavedSession}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRefreshToken('');
+                                    safeRemoveItem('steam_refresh_token');
+                                  }}
+                                  title={t[lang].clearToken}
+                                  className="px-3 py-2 bg-[#080b0e] hover:bg-[#121820] text-red-400 border border-[#1d2630] rounded text-xs transition-colors"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            </div>
                           )}
-                          {status?.steamGuardRequired && (
-                            <div className="p-4 border border-[#3b82f6]/30 bg-[#3b82f6]/10 rounded-md mt-2 space-y-3">
-                              <label className="text-xs text-[#3b82f6] font-bold uppercase block">{t[lang].steamGuardCode} ({status.steamGuardDomain})</label>
+
+                          {/* Login Methods Tabs */}
+                          <div className="flex bg-[#080b0e] p-1 rounded-lg border border-[#1d2630] gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setLoginTab('credentials')}
+                              className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-md flex items-center justify-center gap-2 transition-all ${
+                                loginTab === 'credentials'
+                                  ? 'bg-[#1e293b] text-white border border-[#334155]/60 shadow-sm'
+                                  : 'text-[#8b949e] hover:text-white hover:bg-[#121820]'
+                              }`}
+                            >
+                              <User size={14} className={loginTab === 'credentials' ? 'text-[#38bdf8]' : ''} />
+                              <span>{t[lang].loginTabUser}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSelectQrTab}
+                              className={`flex-1 py-2.5 px-3 text-xs font-bold rounded-md flex items-center justify-center gap-2 transition-all ${
+                                loginTab === 'qr'
+                                  ? 'bg-[#1e293b] text-white border border-[#334155]/60 shadow-sm'
+                                  : 'text-[#8b949e] hover:text-white hover:bg-[#121820]'
+                              }`}
+                            >
+                              <QrCode size={14} className={loginTab === 'qr' ? 'text-[#38bdf8]' : ''} />
+                              <span>{t[lang].loginTabQr}</span>
+                            </button>
+                          </div>
+
+                          {/* TAB 1: USERNAME & PASSWORD */}
+                          {loginTab === 'credentials' && (
+                            <div className="space-y-3 pt-1">
                               <input 
                                 type="text" 
-                                value={steamGuardCode}
-                                onChange={(e) => setSteamGuardCode(e.target.value)}
-                                placeholder={t[lang].steamGuardCode} 
-                                className="w-full bg-[#080b0e] border border-[#3b82f6]/50 rounded-md px-4 py-3 text-xs font-mono focus:border-[#3b82f6] outline-none text-white transition-colors" 
+                                value={accountName}
+                                onChange={(e) => setAccountName(e.target.value)}
+                                placeholder={t[lang].accountName}
+                                className="w-full bg-[#080b0e] border border-[#1d2630] rounded-md px-4 py-3 text-xs font-mono focus:border-[#22c55e]/50 outline-none text-white transition-colors placeholder-[#4b5563]" 
                               />
-                              <button 
-                                onClick={handleSteamGuard}
-                                disabled={loading || !steamGuardCode}
-                                className="w-full py-3 bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-md text-xs font-bold transition-colors uppercase disabled:opacity-50"
-                              >{t[lang].submitCode}</button>
+                              <input 
+                                type="password" 
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="••••••••" 
+                                className="w-full bg-[#080b0e] border border-[#1d2630] rounded-md px-4 py-3 text-xs font-mono focus:border-[#22c55e]/50 outline-none text-white transition-colors placeholder-[#4b5563]" 
+                              />
+                              {!status?.steamGuardRequired && (
+                                <button 
+                                  onClick={handleClientLogin}
+                                  disabled={loading || !accountName || !password}
+                                  className="w-full py-3 bg-[#166534] hover:bg-[#15803d] text-white rounded-md text-xs font-bold transition-colors uppercase border border-[#22c55e]/30 mt-2"
+                                >
+                                  {loading ? '...' : (lang === 'pt' ? 'LOGIN & INICIAR AUTO-FARMING' : 'LOGIN & START AUTO-FARMING')}
+                                </button>
+                              )}
+                              {status?.steamGuardRequired && (
+                                <div className="p-4 border border-[#3b82f6]/30 bg-[#3b82f6]/10 rounded-md mt-2 space-y-3">
+                                  <label className="text-xs text-[#3b82f6] font-bold uppercase block">{t[lang].steamGuardCode} ({status.steamGuardDomain})</label>
+                                  <input 
+                                    type="text" 
+                                    value={steamGuardCode}
+                                    onChange={(e) => setSteamGuardCode(e.target.value)}
+                                    placeholder={t[lang].steamGuardCode} 
+                                    className="w-full bg-[#080b0e] border border-[#3b82f6]/50 rounded-md px-4 py-3 text-xs font-mono focus:border-[#3b82f6] outline-none text-white transition-colors" 
+                                  />
+                                  <button 
+                                    onClick={handleSteamGuard}
+                                    disabled={loading || !steamGuardCode}
+                                    className="w-full py-3 bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-md text-xs font-bold transition-colors uppercase disabled:opacity-50"
+                                  >{t[lang].submitCode}</button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* TAB 2: QR CODE */}
+                          {loginTab === 'qr' && (
+                            <div className="flex flex-col items-center justify-center py-2 px-1 space-y-4">
+                              {qrLoading ? (
+                                <div className="w-52 h-52 flex flex-col items-center justify-center gap-3 bg-[#080b0e] rounded-xl border border-[#1d2630]">
+                                  <div className="w-8 h-8 border-2 border-[#38bdf8] border-t-transparent rounded-full animate-spin"></div>
+                                  <span className="text-[11px] text-[#8b949e] font-medium">{t[lang].qrGenerating}</span>
+                                </div>
+                              ) : qrUrl && qrStatus !== 'expired' && qrStatus !== 'error' ? (
+                                <>
+                                  <div className="p-3 bg-white rounded-xl shadow-xl border-2 border-white flex items-center justify-center">
+                                    <QRCodeSVG 
+                                      value={qrUrl} 
+                                      size={175} 
+                                      level="M" 
+                                      includeMargin={false}
+                                    />
+                                  </div>
+
+                                  <p className="text-xs text-[#8b949e] text-center max-w-[280px] leading-relaxed">
+                                    {lang === 'pt' ? (
+                                      <>Use o <span className="text-[#38bdf8] font-semibold">aplicativo móvel do Steam</span> para iniciar a sessão com um código QR</>
+                                    ) : (
+                                      <>Use the <span className="text-[#38bdf8] font-semibold">Steam Mobile App</span> to sign in with a QR code</>
+                                    )}
+                                  </p>
+
+                                  {/* QR status feedback */}
+                                  <div className="w-full flex items-center justify-between p-2.5 rounded-md bg-[#080b0e] border border-[#1d2630] text-[11px]">
+                                    {qrStatus === 'scanned' ? (
+                                      <div className="flex items-center gap-2 text-amber-400 font-medium">
+                                        <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                                        <span>{t[lang].qrScanned}</span>
+                                      </div>
+                                    ) : qrStatus === 'authenticated' ? (
+                                      <div className="flex items-center gap-2 text-green-400 font-medium">
+                                        <CheckCircle2 size={14} className="text-green-400" />
+                                        <span>{t[lang].qrSuccess}</span>
+                                      </div>
+                                    ) : (
+                                      <div className="flex items-center gap-2 text-[#38bdf8]">
+                                        <span className="w-2 h-2 rounded-full bg-[#38bdf8] animate-pulse"></span>
+                                        <span>{t[lang].qrWaiting}</span>
+                                      </div>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={handleStartQrLogin}
+                                      disabled={qrLoading}
+                                      title={t[lang].refreshQr}
+                                      className="text-[#8b949e] hover:text-white p-1 rounded transition-colors"
+                                    >
+                                      <RefreshCw size={13} className={qrLoading ? 'animate-spin' : ''} />
+                                    </button>
+                                  </div>
+                                </>
+                              ) : (
+                                <div className="w-full flex flex-col items-center justify-center p-6 gap-3 text-center bg-[#080b0e] rounded-xl border border-[#1d2630]">
+                                  <div className="w-12 h-12 rounded-full bg-[#121820] flex items-center justify-center text-[#8b949e] border border-[#1d2630]">
+                                    <QrCode size={24} />
+                                  </div>
+                                  <p className="text-xs text-[#8b949e] max-w-[240px]">
+                                    {qrStatus === 'expired' ? t[lang].qrExpired : (lang === 'pt' ? 'Gere um código QR para conectar com o app Steam' : 'Generate a QR code to connect with Steam app')}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={handleStartQrLogin}
+                                    disabled={qrLoading}
+                                    className="px-4 py-2.5 bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-xs font-bold rounded-md uppercase tracking-wider flex items-center gap-2 transition-colors mt-1"
+                                  >
+                                    <RefreshCw size={14} className={qrLoading ? 'animate-spin' : ''} />
+                                    {t[lang].generateQr}
+                                  </button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
