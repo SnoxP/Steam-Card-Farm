@@ -58,6 +58,7 @@ const t = {
     accountName: "Nome da Conta",
     password: "Senha",
     steamGuardCode: "Código Steam Guard",
+    steamGuardWarning: "Atenção: Não aprove o início de sessão no aplicativo Steam — digite apenas o código abaixo.",
     submitCode: "Enviar Código",
     triggerAutoFarm: "INICIAR AUTO-FARM",
     stopFarming: "PARAR FARMING",
@@ -124,6 +125,7 @@ const t = {
     accountName: "Account Name",
     password: "Password",
     steamGuardCode: "Steam Guard Code",
+    steamGuardWarning: "Warning: Do not approve the sign-in request in the Steam app — enter only the code below.",
     submitCode: "Submit Code",
     triggerAutoFarm: "TRIGGER AUTO-FARM",
     stopFarming: "STOP FARMING",
@@ -1064,6 +1066,10 @@ function AppContent() {
                           {status?.steamGuardRequired && (
                             <div className="p-4 border border-[#3b82f6]/30 bg-[#3b82f6]/10 rounded-md mt-2 space-y-3">
                               <label className="text-xs text-[#3b82f6] font-bold uppercase block">{t[lang].steamGuardCode} ({status.steamGuardDomain})</label>
+                              <div className="p-2.5 rounded border border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-300 leading-relaxed flex items-start gap-2">
+                                <ShieldAlert size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                                <span>{t[lang].steamGuardWarning}</span>
+                              </div>
                               <input 
                                 type="text" 
                                 value={steamGuardCode}
