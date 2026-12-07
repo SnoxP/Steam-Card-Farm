@@ -1,5 +1,25 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+
+function ImageWithLoader({ src, alt }: { src: string; alt: string }) {
+  const [loaded, setLoaded] = useState(false);
+
+  return (
+    <div className="relative w-full max-w-sm mx-auto rounded border border-[#30363d] overflow-hidden bg-[#0d1117] min-h-[200px]">
+      {!loaded && (
+        <div className="absolute inset-0 bg-[#21262d] animate-pulse flex items-center justify-center">
+          <div className="w-8 h-8 border-2 border-[#58a6ff] border-t-transparent rounded-full animate-spin"></div>
+        </div>
+      )}
+      <img
+        src={src}
+        alt={alt}
+        className={`w-full h-auto transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        onLoad={() => setLoaded(true)}
+      />
+    </div>
+  );
+}
 
 export default function TutorialPage() {
   return (
@@ -21,11 +41,7 @@ export default function TutorialPage() {
               Se o código não aparecer logo de cara ou se você precisar configurar/sincronizar, toque no ícone da engrenagem (Configurações) no canto inferior direito dessa tela.
             </p>
             <div className="bg-[#161b22] border border-[#30363d] p-4 rounded-lg shadow-sm">
-              <img 
-                src="https://i.ibb.co/gLL5JQTP/Screenshot-20260709-214121-Steam.png" 
-                alt="Passo 1" 
-                className="w-full max-w-sm mx-auto rounded border border-[#30363d]"
-              />
+              <ImageWithLoader src="/tutorial-1.png" alt="Passo 1" />
             </div>
           </section>
 
@@ -36,11 +52,7 @@ export default function TutorialPage() {
               Pronto! Um código de 5 dígitos será gerado na tela e ele muda a cada 30 segundos por segurança.
             </p>
             <div className="bg-[#161b22] border border-[#30363d] p-4 rounded-lg shadow-sm">
-              <img 
-                src="https://i.ibb.co/gb97Rhtr/Screenshot-20260709-214742-Steam.png" 
-                alt="Passo 2" 
-                className="w-full max-w-sm mx-auto rounded border border-[#30363d]"
-              />
+              <ImageWithLoader src="/tutorial-2.png" alt="Passo 2" />
             </div>
           </section>
         </div>

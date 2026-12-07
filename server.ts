@@ -6,7 +6,6 @@ import { createServer as createViteServer } from 'vite';
 import SteamUser from 'steam-user';
 import SteamCommunity from 'steamcommunity';
 import * as cheerio from 'cheerio';
-import { LoginSession, EAuthTokenPlatformType } from 'steam-session';
 import { loadSession, saveSession } from "./session";
 
 class SteamBotSession {
@@ -17,10 +16,6 @@ class SteamBotSession {
     public checkTimeoutId: NodeJS.Timeout | null = null;
     
     public steamGuardCallback: any = null;
-
-    public currentQrSession: any = null;
-    public qrCodeUrl: string | null = null;
-    public qrCodeStatus: 'idle' | 'waiting' | 'scanned' | 'authenticated' | 'expired' | 'error' = 'idle';
 
     public botState = {
         isClientLoggedIn: false,
@@ -72,73 +67,6 @@ class SteamBotSession {
         this.botState.refreshToken = sessionData.refreshToken || '';
         this.botState.cardsDropped = sessionData.cardsDropped || 0;
         this.botState.collectedCardsDetails = sessionData.collectedCardsDetails || [];
-    }
-
-    public async startQrLogin() {
-        if (this.currentQrSession) {
-            try {
-                this.currentQrSession.cancelLoginAttempt();
-            } catch (e) {}
-            this.currentQrSession = null;
-        }
-
-        this.qrCodeUrl = null;
-        this.qrCodeStatus = 'waiting';
-
-        const session = new LoginSession(EAuthTokenPlatformType.SteamClient);
-        this.currentQrSession = session;
-
-        session.on('remoteInteraction', () => {
-            this.qrCodeStatus = 'scanned';
-            this.addLog('[QR Login] QR Code escaneado no app Steam! Confirme a conexão no seu celular.');
-        });
-
-        session.on('authenticated', async () => {
-            this.qrCodeStatus = 'authenticated';
-            this.addLog('[QR Login] Autenticado com sucesso via QR Code!');
-            const token = session.refreshToken;
-            if (token) {
-                this.botState.refreshToken = token;
-                this.saveCurrentSession();
-                this.addLog('Iniciando conexão no Client Matrix com token do QR Code...');
-                try {
-                    this.client.logOn({ refreshToken: token });
-                } catch (e: any) {
-                    this.addLog(`[Erro] Falha ao conectar via QR: ${e.message}`);
-                }
-            }
-        });
-
-        session.on('timeout', () => {
-            this.qrCodeStatus = 'expired';
-            this.addLog('[QR Login] QR Code expirou por inatividade. Gere um novo código para tentar novamente.');
-        });
-
-        session.on('error', (err: any) => {
-            this.qrCodeStatus = 'error';
-            this.addLog(`[QR Login] Erro na sessão do QR Code: ${err.message || err}`);
-        });
-
-        const result = await session.startWithQR();
-        if (result && result.qrChallengeUrl) {
-            this.qrCodeUrl = result.qrChallengeUrl;
-            this.addLog('[QR Login] Novo QR Code gerado. Aponte a câmera do aplicativo móvel do Steam.');
-            return { qrUrl: this.qrCodeUrl, status: this.qrCodeStatus };
-        } else {
-            this.qrCodeStatus = 'error';
-            throw new Error('Falha ao gerar o desafio do QR Code Steam.');
-        }
-    }
-
-    public cancelQrLogin() {
-        if (this.currentQrSession) {
-            try {
-                this.currentQrSession.cancelLoginAttempt();
-            } catch (e) {}
-            this.currentQrSession = null;
-        }
-        this.qrCodeUrl = null;
-        this.qrCodeStatus = 'idle';
     }
 
     // Insert parseDropsCount here
@@ -488,32 +416,13 @@ app.get('/api/status', async (req, res) => {
   }
   res.json({
     ...session.botState,
-    qrCodeUrl: session.qrCodeUrl,
-    qrCodeStatus: session.qrCodeStatus,
     isAdmin,
     isBanned
   });
 });
 
-app.post('/api/qr-login/start', async (req, res) => {
-  const session = await getSession(req);
-  try {
-    const result = await session.startQrLogin();
-    res.json({ success: true, ...result });
-  } catch (e: any) {
-    res.status(500).json({ error: e.message || 'Erro ao gerar QR Code' });
-  }
-});
-
-app.post('/api/qr-login/cancel', async (req, res) => {
-  const session = await getSession(req);
-  session.cancelQrLogin();
-  res.json({ success: true });
-});
-
 app.post('/api/login-client', async (req, res) => {
   const session = await getSession(req);
-  session.cancelQrLogin();
   const { accountName, password, twoFactorCode, refreshToken } = req.body;
   
   if (!accountName && !refreshToken) {
@@ -758,7 +667,6 @@ app.post('/api/admin/update-user', async (req, res) => {
 
 app.post('/api/deactivate', async (req, res) => {
   const session = await getSession(req);
-  session.cancelQrLogin();
   if (session.botState.isClientLoggedIn) {
     session.client.logOff();
   }
@@ -772,7 +680,6 @@ app.post('/api/deactivate', async (req, res) => {
 
 app.post('/api/logout', async (req, res) => {
   const session = await getSession(req);
-  session.cancelQrLogin();
   if (session.botState.isClientLoggedIn) {
     session.client.logOff();
   }
